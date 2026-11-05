@@ -373,14 +373,16 @@ const SFX={
 };
 
 /* ════════════════════════ 2 · RENDERER ════════════════════════ */
+const isTouch=matchMedia('(pointer:coarse)').matches||'ontouchstart' in window||navigator.maxTouchPoints>0;
+document.documentElement.classList.toggle('touch',isTouch);
 const renderer=new THREE.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
 renderer.setSize(innerWidth,innerHeight);
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.18;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=isTouch?1.46:1.18;
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x070407);
-scene.fog=new THREE.FogExp2(0x120708,0.021);
+scene.fog=new THREE.FogExp2(0x120708,isTouch?0.013:0.021);
 const camera=new THREE.PerspectiveCamera(44,innerWidth/innerHeight,.5,260);
 camera.position.set(0,22,17);
 
@@ -394,7 +396,7 @@ ao.setSize=(w,h)=>SSAOPass.prototype.setSize.call(ao,Math.max(1,Math.floor(w*.5)
 composer.addPass(ao);
 const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.92,.62,.5);
 composer.addPass(bloom);
-const Grade={uniforms:{tDiffuse:{value:null},uTime:{value:0},uHurt:{value:0},uShake:{value:0},uVig:{value:1.06}},
+const Grade={uniforms:{tDiffuse:{value:null},uTime:{value:0},uHurt:{value:0},uShake:{value:0},uVig:{value:isTouch?.8:1.06}},
   vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
   fragmentShader:`uniform sampler2D tDiffuse;uniform float uTime,uHurt,uShake,uVig;varying vec2 vUv;
   float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -493,15 +495,15 @@ const ROCK_TEX=(()=>{const[c,x]=cv(256,256);x.fillStyle='#2b262a';x.fillRect(0,0
 const R_ARENA=33;
 const world=new THREE.Group(); scene.add(world);
 
-scene.add(new THREE.HemisphereLight(0x3a1216,0x07050a,.72));
-scene.add(new THREE.AmbientLight(0x2a0e10,.55));
+scene.add(new THREE.HemisphereLight(0x3a1216,0x07050a,isTouch?1.05:.72));
+scene.add(new THREE.AmbientLight(0x2a0e10,isTouch?.85:.55));
 const moon=new THREE.DirectionalLight(0x8ea6d8,1.05);
 moon.position.set(-26,42,-20); moon.castShadow=true;
 moon.shadow.mapSize.set(2048,2048); moon.shadow.camera.near=1; moon.shadow.camera.far=120;
 const sc=R_ARENA+6; moon.shadow.camera.left=-sc;moon.shadow.camera.right=sc;moon.shadow.camera.top=sc;moon.shadow.camera.bottom=-sc;
 moon.shadow.bias=-.0012; moon.shadow.normalBias=.03; scene.add(moon);
 const rim=new THREE.DirectionalLight(0xb0281c,.85); rim.position.set(30,16,26); scene.add(rim);
-const fill=new THREE.DirectionalLight(0x8b9fb5,.3); fill.position.set(8,18,28); scene.add(fill);
+const fill=new THREE.DirectionalLight(0x8b9fb5,isTouch?.55:.3); fill.position.set(8,18,28); scene.add(fill);
 
 // ground
 const ground=new THREE.Mesh(new THREE.CircleGeometry(R_ARENA+18,72),
@@ -1033,8 +1035,6 @@ const G={state:'title',wave:0,kills:0,time:0,timeScale:1,hitstop:0,shake:0,hurt:
   combo:0,comboT:0,seed:0,comboPowers:0,
   waveQueue:[],spawnTimer:0,spawnInt:1,waveClear:false,boss:null,paused:false,startedAt:0};
 const cam={pos:new THREE.Vector3(0,26,20),look:new THREE.Vector3(0,0,0),titleAng:0};
-const isTouch=matchMedia('(pointer:coarse)').matches||'ontouchstart' in window||navigator.maxTouchPoints>0;
-document.documentElement.classList.toggle('touch',isTouch);
 const input={jx:0,jz:0,mx:innerWidth/2,my:innerHeight/2,down:false,rdown:false,keys:{},wx:0,wz:0,camDirty:true};
 const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0),tmpV=new THREE.Vector3();
 

@@ -296,7 +296,6 @@ kbd{font-family:var(--f-ui);font-weight:600;background:linear-gradient(#3a3230,#
 </script>
 <script type="module">
 import * as THREE from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {SSAOPass} from 'three/addons/postprocessing/SSAOPass.js';
@@ -735,28 +734,98 @@ function telegraph(x,z,rad,dur,dmg){
 
 /* ════════════════════════ 7 · HERO ════════════════════════ */
 function mat(c,o={}){return new THREE.MeshStandardMaterial({color:c,roughness:.6,metalness:.25,...o});}
-async function buildHero(){
-  const gltf=await new GLTFLoader().loadAsync('models/hero.glb'),root=gltf.scene;
-  // Match the old hero's ~1.85-unit standing height; no axis correction.
-  const HERO_HEIGHT=1.85,bounds=new THREE.Box3().setFromObject(root),height=bounds.getSize(new THREE.Vector3()).y;
-  if(height>0)root.scale.multiplyScalar(HERO_HEIGHT/height);
-  const handBone=root.getObjectByName('hand_r');if(!handBone?.isBone)throw new Error('Hero hand_r bone missing');
-  const mixer=new THREE.AnimationMixer(root),actions={};
-  for(const [key,name] of Object.entries({idle:'Sword_Idle',walk:'Walk_Loop',attack:'Sword_Attack',roll:'Roll',death:'Death01',sprint:'Sprint_Loop'})){
-    const clip=THREE.AnimationClip.findByName(gltf.animations,name);if(!clip)throw new Error('Hero clip missing: '+name);
-    const action=actions[key]=mixer.clipAction(clip),once=['attack','roll','death'].includes(key);
-    action.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,once?1:Infinity);action.clampWhenFinished=once;
-  }
+function buildHero(){
+  const skin=mat(0xe8c3a4,{roughness:.72,metalness:0});
+  const steel=mat(0x535a66,{roughness:.26,metalness:.95});
   const dark=mat(0x23262c,{roughness:.4,metalness:.9});
   const gold=mat(0xc9a24a,{roughness:.2,metalness:1,emissive:0x2a1c04,emissiveIntensity:1});
+  const cloth=mat(0x74121a,{roughness:.92,metalness:0});
+  const cloth2=mat(0x280c10,{roughness:.95,metalness:0});
+  const hair=mat(0x1c1218,{roughness:.55,metalness:.2});
   const gem=new THREE.MeshBasicMaterial({color:0xff5a22,toneMapped:false});
   const M=(g,m,x=0,y=0,z=0)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=true;return o;};
+  const root=new THREE.Group(), body=new THREE.Group(); root.add(body);
+
+  // ── hips & legs
+  const hips=new THREE.Group(); hips.position.y=.94; body.add(hips);
+  hips.add(M(new THREE.SphereGeometry(.155,12,9),cloth2,0,0,0));
+  hips.children[0].scale.set(1.25,.72,.95);
+  const belt=M(new THREE.TorusGeometry(.17,.032,6,16),gold,0,.06,0); belt.rotation.x=Math.PI/2; hips.add(belt);
+  // skirt panels
+  for(let i=0;i<6;i++){const a=i/6*TAU;
+    if(Math.abs(Math.sin(a))>.97)continue;
+    const p=M(new THREE.BoxGeometry(.22,.62,.035),i%2?cloth:cloth2,Math.sin(a)*.19,-.3,Math.cos(a)*.16);
+    p.rotation.y=-a;p.rotation.x=.12;hips.add(p);
+    const tip=M(new THREE.BoxGeometry(.22,.06,.04),gold,Math.sin(a)*.24,-.61,Math.cos(a)*.2);tip.rotation.y=-a;hips.add(tip);}
+  const back=M(new THREE.BoxGeometry(.3,.86,.035),cloth,0,-.4,-.2);back.rotation.x=.1;hips.add(back);
+
+  function leg(side){
+    const L=new THREE.Group();L.position.set(side*.11,0,0);hips.add(L);
+    const th=M(new THREE.CapsuleGeometry(.077,.34,4,8),skin,0,-.24,0);L.add(th);
+    const knee=M(new THREE.SphereGeometry(.077,8,6),steel,0,-.44,0);L.add(knee);
+    const S=new THREE.Group();S.position.y=-.44;L.add(S);
+    S.add(M(new THREE.CapsuleGeometry(.062,.3,4,8),skin,0,-.2,0));
+    const greave=M(new THREE.CylinderGeometry(.09,.075,.34,8),steel,0,-.19,.012);S.add(greave);
+    S.add(M(new THREE.BoxGeometry(.115,.075,.28),dark,0,-.4,.05)); // heeled boot
+    S.add(M(new THREE.BoxGeometry(.075,.11,.07),dark,0,-.43,-.07));
+    S.add(M(new THREE.ConeGeometry(.045,.14,4),gold,0,-.4,-.08));
+    return{L,S};}
+  const legL=leg(-1),legR=leg(1);
+
+  // ── torso
+  const torso=new THREE.Group(); torso.position.y=.09; hips.add(torso);
+  torso.add(M(new THREE.CapsuleGeometry(.125,.2,5,10),skin,0,.19,0));      // bare midriff
+  const bust=new THREE.Group(); bust.position.y=.42; torso.add(bust);
+  const plate=M(new THREE.SphereGeometry(.175,14,10),steel,0,0,0); plate.scale.set(1.05,.8,.82); bust.add(plate);
+  bust.add(M(new THREE.TorusGeometry(.13,.02,5,14),gold,0,.02,.075));
+  const gem1=M(new THREE.OctahedronGeometry(.045,0),gem,0,.02,.14);bust.add(gem1);
+  const collar=M(new THREE.TorusGeometry(.098,.024,5,14),gold,0,.2,.0);collar.rotation.x=Math.PI/2.3;torso.add(collar);
+  torso.add(M(new THREE.CapsuleGeometry(.05,.08,4,7),skin,0,.55,0)); // neck
+
+  // ── head
+  const head=new THREE.Group(); head.position.y=.66; torso.add(head);
+  const skull=M(new THREE.SphereGeometry(.115,14,12),skin,0,0,0);skull.scale.set(.92,1.08,.95);head.add(skull);
+  const nose=M(new THREE.SphereGeometry(.045,8,6),skin,0,-.02,.09);nose.scale.set(1,.7,.9);head.add(nose);
+  const circ=M(new THREE.TorusGeometry(.112,.019,5,16),gold,0,.045,0);circ.rotation.x=Math.PI/2.05;head.add(circ);
+  head.add(M(new THREE.OctahedronGeometry(.028,0),gem,0,.05,.115));
+  // hair: swept
+  const hm=M(new THREE.SphereGeometry(.125,12,10),hair,0,.02,-.015);hm.scale.set(1.02,1.05,1.05);head.add(hm);
+  for(let i=0;i<9;i++){const a=-Math.PI*.85+i/8*Math.PI*1.7;
+    const s=M(new THREE.CapsuleGeometry(.03,rand(.16,.34),3,5),hair,Math.sin(a)*.1,.05,-Math.cos(a)*.09);
+    s.rotation.set(rand(.2,.6),-a,rand(-.2,.2));head.add(s);}
+  const tail=M(new THREE.CapsuleGeometry(.06,.42,4,7),hair,0,-.14,-.14);tail.rotation.x=.5;head.add(tail);
+  const tail2=M(new THREE.CapsuleGeometry(.045,.34,4,7),hair,0,-.42,-.2);tail2.rotation.x=.2;head.add(tail2);
+
+  // ── arms
+  function arm(side,isWeapon){
+    const S=new THREE.Group();S.position.set(side*.155,.47,0);torso.add(S);
+    const pauld=new THREE.Mesh(new THREE.SphereGeometry(.115,10,8,0,TAU,0,Math.PI*.62),steel);
+    pauld.rotation.z=side*-.25;pauld.castShadow=true;S.add(pauld);
+    for(let i=0;i<3;i++){const sp=M(new THREE.ConeGeometry(.028,.13,4),gold,side*(.06+i*.02),.06,-.06+i*.06);
+      sp.rotation.z=side*-1.0;S.add(sp);}
+    S.add(M(new THREE.CapsuleGeometry(.047,.22,4,7),skin,0,-.16,0));
+    const E=new THREE.Group();E.position.y=-.3;S.add(E);
+    E.add(M(new THREE.CapsuleGeometry(.04,.2,4,7),skin,0,-.14,0));
+    E.add(M(new THREE.CylinderGeometry(.055,.048,.09,8),dark,0,-.26,0)); // bracer
+    E.add(M(new THREE.TorusGeometry(.052,.014,4,10),gold,0,-.21,0));
+    const H=new THREE.Group();H.position.y=-.3;E.add(H);
+    H.add(M(new THREE.SphereGeometry(.043,8,6),skin,0,-.02,0));
+    return{S,E,H};}
+  const armR=arm(1,true),armL=arm(-1,false);
+
+  // ── cloak
+  const cloak=new THREE.Group(); cloak.position.set(0,.5,-.1); torso.add(cloak);
+  const segs=[]; let parent=cloak;
+  for(let i=0;i<4;i++){
+    const s=new THREE.Group(); s.position.y=i?-.3:-.06; parent.add(s); parent=s;
+    const w=.42+i*.09, panel=M(new THREE.BoxGeometry(w,.34,.02),cloth2,0,-.14,0); s.add(panel);
+    if(i===3){panel.geometry=new THREE.BufferGeometry();}
+    segs.push(s);}
+  cloak.add(M(new THREE.BoxGeometry(.36,.1,.05),cloth,0,.02,0));
+
   // ── greatsword
-  const sword=new THREE.Group(); handBone.add(sword);
-  // Grip offset/orientation may want final visual tweaking for this hand's local axes.
-  sword.position.set(0,0,0); sword.rotation.set(0,0,-Math.PI/2);
-  root.updateMatrixWorld(true);const handScale=handBone.getWorldScale(new THREE.Vector3());
-  sword.scale.set(1/handScale.x,1/handScale.y,1/handScale.z);
+  const sword=new THREE.Group(); armR.H.add(sword);
+  sword.position.set(0,-.05,.02); sword.rotation.x=.35;
   sword.add(M(new THREE.CylinderGeometry(.028,.032,.3,6),dark,0,-.15,0));
   sword.add(M(new THREE.SphereGeometry(.04,8,6),gold,0,-.31,0));
   sword.add(M(new THREE.BoxGeometry(.3,.055,.07),gold,0,.01,0));
@@ -767,24 +836,12 @@ async function buildHero(){
   sword.add(edge);
   sword.add(M(new THREE.ConeGeometry(.065,.18,4),mat(0xaeb8c8,{roughness:.14,metalness:1}),0,1.26,0));
 
-  const light=new THREE.PointLight(0xff6a26,10,13,2); handBone.add(light); light.position.set(0,.1,.1);
-  root.traverse(o=>{if(o.isMesh)o.castShadow=true;});
-  return{root,mixer,actions,handBone,light,blade,edge};
+  const light=new THREE.PointLight(0xff6a26,10,13,2); armR.H.add(light); light.position.set(0,.1,.1);
+  body.traverse(o=>{if(o.isMesh){o.castShadow=true;}});
+  return{root,body,hips,torso,bust,head,legL,legR,armR,armL,cloak,segs,sword,blade,edge,light,gem:gem1,hairTail:[tail,tail2],
+    mats:[skin,steel,dark,gold,cloth,cloth2,hair].map(m=>m)};
 }
-let hero,heroReady=false,heroAction=null,heroEvent=null;
-function playHeroAction(name,event=null,reset=false){
-  const next=hero.actions[name];if(!reset&&heroAction===next&&heroEvent===event)return;
-  if(reset){hero.mixer.stopAllAction();heroAction=null;}
-  if(heroAction===next){next.reset().play();heroEvent=event;return;}
-  if(heroAction)heroAction.fadeOut(.15);
-  next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(.15).play();heroAction=next;heroEvent=event;
-}
-const heroLoading=document.createElement('p');heroLoading.className='eyebrow';heroLoading.textContent='Loading…';$('#menu').after(heroLoading);
-document.querySelectorAll('#menu .mbtn').forEach(b=>b.disabled=true);
-buildHero().then(loaded=>{
-  hero=loaded;hero.root.position.set(0,0,2.6);scene.add(hero.root);playHeroAction('idle');hero.mixer.update(0);heroReady=true;
-  heroLoading.remove();document.querySelectorAll('#menu .mbtn').forEach(b=>b.disabled=false);
-}).catch(err=>{console.error('Hero loading failed',err);heroLoading.textContent='Hero could not load. Reload to retry.';});
+const hero=buildHero(); scene.add(hero.root);
 // blade trail ribbon
 const TR=16;
 const trailHist=Array.from({length:TR},()=>({t:new THREE.Vector3(0,-99,0),b:new THREE.Vector3(0,-99,0)}));
@@ -1571,7 +1628,7 @@ function updateWaves(dt){
 /* ════════════════════════ 15 · PLAYER UPDATE ════════════════════════ */
 function updatePlayer(dt){
   const a=p.anim;
-  if(!heroReady||!p.alive||G.state==='title')return;
+  if(!p.alive)return;
   p.iframe=Math.max(0,p.iframe-dt);
   p.anim.hurtT=Math.max(0,a.hurtT-dt);
   for(const k in p.cd)p.cd[k]=Math.max(0,p.cd[k]-dt);
@@ -1619,11 +1676,47 @@ function updatePlayer(dt){
   hero.root.rotation.y=p.facing;
 
   // ── POSE
-  const atkT=(G.time-a.atk)/a.atkDur,atk=atkT<1.1?atkT:-1;
-  const attacking=(G.time-a.atk)<a.atkDur,target=a.dashT>0?'roll':attacking?'attack':moving?'walk':'idle';
-  // A new combo swing can start while the previous attack is still selected.
-  playHeroAction(target,target==='attack'?a.atk:null);
-  hero.mixer.update(dt);
+  const B=hero.body,H=hero.head;
+  const w=a.walk, tt=G.time*11*Math.max(.35,w);
+  const atkT=(G.time-a.atk)/a.atkDur;
+  const atk=atkT<1.1?atkT:-1;
+  // legs
+  const swing=Math.sin(tt)*.95*w, swing2=Math.sin(tt+Math.PI)*.95*w;
+  hero.legL.L.rotation.x=lerp(hero.legL.L.rotation.x,swing+(atk>0?.25:0),.5);
+  hero.legR.L.rotation.x=lerp(hero.legR.L.rotation.x,swing2+(atk>0?-.15:0),.5);
+  hero.legL.S.rotation.x=lerp(hero.legL.S.rotation.x,Math.max(0,-swing)*.9+.05,.5);
+  hero.legR.S.rotation.x=lerp(hero.legR.S.rotation.x,Math.max(0,-swing2)*.9+.05,.5);
+  B.position.y=Math.abs(Math.sin(tt))*.045*w+Math.sin(G.time*1.8)*.012;
+  B.rotation.x=lerp(B.rotation.x,w*.13+(a.dashT>0?.5:0)+(p.anim.hurtT>0?-.2:0),.35);
+  hero.hips.rotation.z=Math.sin(tt)*.05*w;
+  // torso twist on attack
+  let twist=Math.sin(tt)*.12*w, lean=0, armR_x=-.18-w*.5, armR_z=-.16, armL_x=.2+w*.5, armL_z=.3;
+  if(atk>=0){
+    const step=a.atkStep;
+    const k=atk<.38?smooth(atk/.38):smooth((atk-.38)/.24);
+    const rel=atk<.38?-1:1;
+    if(step===0){twist+=rel*lerp(.65,-.75,clamp((atk-.3)/.35,0,1));armR_x=lerp(-2.35,1.05,clamp((atk-.25)/.35,0,1));armR_z=lerp(-1.3,.5,clamp((atk-.25)/.35,0,1));}
+    else if(step===1){twist+=rel*lerp(-.7,.7,clamp((atk-.3)/.35,0,1));armR_x=lerp(-.9,-.1,atk);armR_z=lerp(1.9,-1.1,clamp((atk-.25)/.35,0,1));}
+    else{twist+=rel*lerp(.2,-.5,clamp((atk-.3)/.35,0,1));armR_x=lerp(-2.8,1.5,clamp((atk-.2)/.32,0,1));lean=clamp((atk-.3)/.3,0,1)*.22;}
+    armL_x=lerp(armL_x,-.6,clamp(atk,0,1)*.6);
+  }
+  if(a.spinT>0){armR_x=-1.5;armR_z=-1.35;twist=0;}
+  if(a.cast!==undefined&&G.time-a.cast<.5){const t=(G.time-a.cast)/.5;
+    armR_x=lerp(armR_x,-2.7,Math.sin(t*Math.PI));armL_x=lerp(armL_x,-2.5,Math.sin(t*Math.PI));lean=-.12;}
+  hero.torso.rotation.y=lerp(hero.torso.rotation.y,twist,.4);
+  hero.torso.rotation.x=lerp(hero.torso.rotation.x,lean,.35);
+  hero.armR.S.rotation.x=lerp(hero.armR.S.rotation.x,armR_x,.42);
+  hero.armR.S.rotation.z=lerp(hero.armR.S.rotation.z,armR_z,.42);
+  hero.armR.E.rotation.x=lerp(hero.armR.E.rotation.x,atk>0?-.1:-.35,.3);
+  hero.armL.S.rotation.x=lerp(hero.armL.S.rotation.x,armL_x,.3);
+  hero.armL.S.rotation.z=lerp(hero.armL.S.rotation.z,armL_z,.3);
+  hero.armL.E.rotation.x=lerp(hero.armL.E.rotation.x,-.5+Math.sin(tt)*.2*w,.3);
+  H.rotation.y=lerp(H.rotation.y,clamp(-twist*1.3,-.5,.5)+Math.sin(G.time*.7)*.06,.2);
+  H.rotation.x=lerp(H.rotation.x,-lean*.6+Math.sin(G.time*1.3)*.04-w*.06,.2);
+  // cloak & hair
+  hero.segs.forEach((s,i)=>{s.rotation.x=lerp(s.rotation.x,-w*.42-Math.sin(G.time*5-i*.7)*.12*w-.08+i*.02,.2);
+    s.rotation.z=Math.sin(G.time*3.4-i*.8)*.08*(1+w);});
+  hero.hairTail.forEach((h,i)=>{h.rotation.x=lerp(h.rotation.x,.2+w*.5+Math.sin(G.time*6+i)*.09*w,.2);});
   // weapon light & trail
   const swingAmt=atk>0&&atk<.8?1:0;
   hero.light.intensity=lerp(hero.light.intensity,8+swingAmt*26,.3)+Math.sin(G.time*22)*1.2;
@@ -1631,7 +1724,7 @@ function updatePlayer(dt){
   hero.edge.material.color.setHSL(.07,.95,.45+swingAmt*.35);
   // trail ribbon
   const tip=new THREE.Vector3(); hero.blade.getWorldPosition(tip);
-  const bladeBase=new THREE.Vector3(); hero.blade.getWorldPosition(bladeBase); bladeBase.lerp(hero.handBone.getWorldPosition(new THREE.Vector3()),.85);
+  const bladeBase=new THREE.Vector3(); hero.blade.getWorldPosition(bladeBase); bladeBase.lerp(hero.armR.H.getWorldPosition(new THREE.Vector3()),.85);
   trailHist.pop();trailHist.unshift({t:tip.clone(),b:bladeBase.clone()});
   const pos=trailGeo.attributes.position.array;
   for(let i=0;i<TR;i++){const h=trailHist[i];
@@ -1707,7 +1800,7 @@ function die(){
   p.alive=false;G.state='dead';
   SFX.hurt();A.tone(60,1.6,'sawtooth',.3,24);
   burst(p.x,1,p.z,50,{c0:new THREE.Color(0xb01a18),c1:new THREE.Color(0x200204),sp0:2,sp1:11,g:-14,l0:.6,l1:1.6,s0:.3,s1:0});
-  playHeroAction('death');
+  hero.body.rotation.x=1.2;hero.body.position.y=-.35;
   setTimeout(()=>{
     el.overh.textContent='Thou Art Slain';
     el.overp.textContent='The pit reclaims its due — wave '+roman(G.wave)+' was thy limit.';
@@ -1794,14 +1887,17 @@ function loop(){
   updatePlayer(active?dt:0);
   if(active){updateEnemies(dt);updateWaves(dt);}
   else if(G.state==='title'){
-    if(heroReady){
-      const tt=G.titleT=(G.titleT||0)+dt;
-      playHeroAction('idle');hero.mixer.update(dt);
-      hero.light.intensity=9+Math.sin(tt*7)*1.5;
-      hero.root.position.set(0,0,2.6);
-    }
+    // idle hero animation on the menu
+    const w=0,tt=G.titleT=(G.titleT||0)+dt;
+    hero.body.position.y=Math.sin(tt*1.6)*.02;
+    hero.torso.rotation.y=Math.sin(tt*.5)*.12;hero.head.rotation.y=Math.sin(tt*.4)*.22;
+    hero.armR.S.rotation.x=lerp(hero.armR.S.rotation.x,-.15,.05);
+    hero.armR.S.rotation.z=lerp(hero.armR.S.rotation.z,-.2,.05);
+    hero.armL.S.rotation.x=lerp(hero.armL.S.rotation.x,.15,.05);
+    hero.legL.L.rotation.x=lerp(hero.legL.L.rotation.x,0,.1);hero.legR.L.rotation.x=lerp(hero.legR.L.rotation.x,0,.1);
+    hero.light.intensity=9+Math.sin(tt*7)*1.5;
+    hero.root.position.set(0,0,2.6);
   }
-  if(heroReady&&G.state==='dead')hero.mixer.update(dt);
   ambientLife(dt);
   updateParticles(dt);
   updateNums(dt);
@@ -1914,7 +2010,6 @@ $('#again').onclick=()=>{ if(G.state==='paused'){togglePause();return;} start(tr
 
 /* ════════════════════════ 21 · START / MENU ════════════════════════ */
 function start(fresh){
-  if(!heroReady)return;
   A.init();
   el.title.classList.add('hidden');el.over.classList.add('hidden');el.draft.classList.add('hidden');
   el.hud.classList.remove('hidden');
@@ -1923,7 +2018,7 @@ function start(fresh){
   projPool.forEach(o=>{o.active=false;o.g.visible=false});
   telPool.forEach(t=>{t.active=false;t.m.visible=false});
   decals.forEach(d=>{d.life=0;d.m.visible=false});
-  playHeroAction('idle',null,true);
+  hero.body.rotation.x=0;hero.body.position.y=0;
   p=newPlayer();renderPots();
   G.kills=0;G.time=0;G.combo=0;G.wave=0;rerolls=3;pendingPicks=0;
   cam.pos.set(0,21.5,14.2);
@@ -1931,7 +2026,7 @@ function start(fresh){
   startWave(1);
 }
 $('#menu').addEventListener('click',e=>{
-  const b=e.target.closest('.mbtn');if(!b||!heroReady)return;
+  const b=e.target.closest('.mbtn');if(!b)return;
   A.init();
   const act=b.dataset.act;
   document.querySelectorAll('.mbtn').forEach(m=>m.classList.remove('on'));b.classList.add('on');
@@ -1949,7 +2044,8 @@ $('#menu').addEventListener('click',e=>{
 });
 $('#seedtxt').textContent='Nine layers · endless boons';
 $('#mute').onclick=()=>{A.setMute(!A.muted);$('#mute').textContent=A.muted?'♪ Off':'♪ On';};
-// The loaded hero receives its title-screen position when ready.
+// title-screen hero default
+hero.root.position.set(0,0,2.6);
 renderPots();
 </script>
 </body>
